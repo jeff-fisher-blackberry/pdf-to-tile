@@ -137,8 +137,11 @@ namespace pdf_to_Tiles.ViewModels
         public bool IsTileCreatorTabSelected => SelectedTabIndex == 1;
         public bool IsTileEditorTabSelected => SelectedTabIndex == 2;
         public bool CanAccessRecentPdfs => IsPdfViewerTabSelected && HasRecentPdfs;
+        public bool CanAccessRecentTilePageImages => IsTileCreatorTabSelected && HasRecentTilePageImages;
+        public bool CanAccessRecentTileFolders => IsTileEditorTabSelected && HasRecentTileFolders;
         public bool CanSaveTilePageImage => IsTileCreatorTabSelected && (HasSlicerImage || HasLoadedPdf);
         public bool CanOpenTileFiles => IsTileEditorTabSelected;
+        public bool CanOpenTileFolder => IsTileEditorTabSelected;
         public bool CanSaveCurrentTile => IsTileEditorTabSelected && HasSelectedChit;
         public bool CanSaveAllTiles => IsTileEditorTabSelected && HasChitsLoaded;
         public bool CanClosePdf => IsPdfViewerTabSelected && HasLoadedPdf;
@@ -257,6 +260,8 @@ namespace pdf_to_Tiles.ViewModels
         public IRelayCommand SaveCurrentTileCommand => ExportSelectedChitCommand;
         public IRelayCommand SaveAllTilesCommand => ExportAllEditedChitsCommand;
         public IRelayCommand SendToChitEditorCommand => SendBandToChitEditorCommand;
+        public IRelayCommand CloseTilePageImageFileCommand => CloseTilePageImageCommand;
+        public IRelayCommand CloseAllTilesCommand => CloseTilesCommand;
 
         #endregion
 
@@ -1037,6 +1042,8 @@ namespace pdf_to_Tiles.ViewModels
             };
 
             LoadRecentPdfs();
+            LoadRecentTilePageImages();
+            LoadRecentTileFolders();
         }
 
         #region Recent PDFs Management
@@ -1064,6 +1071,7 @@ namespace pdf_to_Tiles.ViewModels
                         }
                     }
                     OnPropertyChanged(nameof(HasRecentPdfs));
+                    OnPropertyChanged(nameof(CanAccessRecentPdfs));
                 }
             }
             catch
@@ -1102,6 +1110,7 @@ namespace pdf_to_Tiles.ViewModels
                     RecentPdfs.RemoveAt(RecentPdfs.Count - 1);
                 }
                 OnPropertyChanged(nameof(HasRecentPdfs));
+                OnPropertyChanged(nameof(CanAccessRecentPdfs));
                 SaveRecentPdfs();
             }
             catch
@@ -1123,12 +1132,208 @@ namespace pdf_to_Tiles.ViewModels
                 {
                     RecentPdfs.Remove(missing);
                     OnPropertyChanged(nameof(HasRecentPdfs));
+                    OnPropertyChanged(nameof(CanAccessRecentPdfs));
                     SaveRecentPdfs();
                 }
                 return;
             }
 
             await LoadPdfFromPathAsync(filePath);
+        }
+
+        #endregion
+
+        #region Recent Tile Page Images Management
+
+        public ObservableCollection<RecentItem> RecentTilePageImages { get; } = new();
+
+        public bool HasRecentTilePageImages => RecentTilePageImages.Count > 0;
+
+        private void LoadRecentTilePageImages()
+        {
+            try
+            {
+                string settingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "pdf-to-Tiles");
+                string recentFile = Path.Combine(settingsDir, "recent_tile_page_images.txt");
+                if (File.Exists(recentFile))
+                {
+                    var lines = File.ReadAllLines(recentFile);
+                    RecentTilePageImages.Clear();
+                    foreach (var line in lines)
+                    {
+                        string trimmed = line.Trim();
+                        if (!string.IsNullOrEmpty(trimmed) && RecentTilePageImages.Count < 5)
+                        {
+                            RecentTilePageImages.Add(new RecentItem { Path = trimmed });
+                        }
+                    }
+                    OnPropertyChanged(nameof(HasRecentTilePageImages));
+                    OnPropertyChanged(nameof(CanAccessRecentTilePageImages));
+                }
+            }
+            catch
+            {
+                // Graceful fallback
+            }
+        }
+
+        private void SaveRecentTilePageImages()
+        {
+            try
+            {
+                string settingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "pdf-to-Tiles");
+                Directory.CreateDirectory(settingsDir);
+                string recentFile = Path.Combine(settingsDir, "recent_tile_page_images.txt");
+                File.WriteAllLines(recentFile, RecentTilePageImages.Select(r => r.Path));
+            }
+            catch
+            {
+                // Graceful fallback
+            }
+        }
+
+        public void AddRecentTilePageImage(string filePath)
+        {
+            try
+            {
+                var existing = RecentTilePageImages.FirstOrDefault(r => string.Equals(r.Path, filePath, StringComparison.OrdinalIgnoreCase));
+                if (existing != null)
+                {
+                    RecentTilePageImages.Remove(existing);
+                }
+                RecentTilePageImages.Insert(0, new RecentItem { Path = filePath });
+                while (RecentTilePageImages.Count > 5)
+                {
+                    RecentTilePageImages.RemoveAt(RecentTilePageImages.Count - 1);
+                }
+                OnPropertyChanged(nameof(HasRecentTilePageImages));
+                OnPropertyChanged(nameof(CanAccessRecentTilePageImages));
+                SaveRecentTilePageImages();
+            }
+            catch
+            {
+                // Graceful fallback
+            }
+        }
+
+        [RelayCommand]
+        private async Task OpenRecentTilePageImageAsync(string? filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath)) return;
+
+            if (!File.Exists(filePath))
+            {
+                StatusMessage = $"Recent tile page image not found: {filePath}";
+                var missing = RecentTilePageImages.FirstOrDefault(r => string.Equals(r.Path, filePath, StringComparison.OrdinalIgnoreCase));
+                if (missing != null)
+                {
+                    RecentTilePageImages.Remove(missing);
+                    OnPropertyChanged(nameof(HasRecentTilePageImages));
+                    OnPropertyChanged(nameof(CanAccessRecentTilePageImages));
+                    SaveRecentTilePageImages();
+                }
+                return;
+            }
+
+            SelectedTabIndex = 1;
+            await LoadImageFileForSlicingAsync(filePath, isTempFile: false);
+        }
+
+        #endregion
+
+        #region Recent Tile Folders Management
+
+        public ObservableCollection<RecentItem> RecentTileFolders { get; } = new();
+
+        public bool HasRecentTileFolders => RecentTileFolders.Count > 0;
+
+        private void LoadRecentTileFolders()
+        {
+            try
+            {
+                string settingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "pdf-to-Tiles");
+                string recentFile = Path.Combine(settingsDir, "recent_tile_folders.txt");
+                if (File.Exists(recentFile))
+                {
+                    var lines = File.ReadAllLines(recentFile);
+                    RecentTileFolders.Clear();
+                    foreach (var line in lines)
+                    {
+                        string trimmed = line.Trim();
+                        if (!string.IsNullOrEmpty(trimmed) && RecentTileFolders.Count < 5)
+                        {
+                            RecentTileFolders.Add(new RecentItem { Path = trimmed });
+                        }
+                    }
+                    OnPropertyChanged(nameof(HasRecentTileFolders));
+                    OnPropertyChanged(nameof(CanAccessRecentTileFolders));
+                }
+            }
+            catch
+            {
+                // Graceful fallback
+            }
+        }
+
+        private void SaveRecentTileFolders()
+        {
+            try
+            {
+                string settingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "pdf-to-Tiles");
+                Directory.CreateDirectory(settingsDir);
+                string recentFile = Path.Combine(settingsDir, "recent_tile_folders.txt");
+                File.WriteAllLines(recentFile, RecentTileFolders.Select(r => r.Path));
+            }
+            catch
+            {
+                // Graceful fallback
+            }
+        }
+
+        public void AddRecentTileFolder(string folderPath)
+        {
+            try
+            {
+                var existing = RecentTileFolders.FirstOrDefault(r => string.Equals(r.Path, folderPath, StringComparison.OrdinalIgnoreCase));
+                if (existing != null)
+                {
+                    RecentTileFolders.Remove(existing);
+                }
+                RecentTileFolders.Insert(0, new RecentItem { Path = folderPath });
+                while (RecentTileFolders.Count > 5)
+                {
+                    RecentTileFolders.RemoveAt(RecentTileFolders.Count - 1);
+                }
+                OnPropertyChanged(nameof(HasRecentTileFolders));
+                OnPropertyChanged(nameof(CanAccessRecentTileFolders));
+                SaveRecentTileFolders();
+            }
+            catch
+            {
+                // Graceful fallback
+            }
+        }
+
+        [RelayCommand]
+        private async Task OpenRecentTileFolderAsync(string? folderPath)
+        {
+            if (string.IsNullOrWhiteSpace(folderPath)) return;
+
+            if (!Directory.Exists(folderPath))
+            {
+                StatusMessage = $"Recent tile folder not found: {folderPath}";
+                var missing = RecentTileFolders.FirstOrDefault(r => string.Equals(r.Path, folderPath, StringComparison.OrdinalIgnoreCase));
+                if (missing != null)
+                {
+                    RecentTileFolders.Remove(missing);
+                    OnPropertyChanged(nameof(HasRecentTileFolders));
+                    OnPropertyChanged(nameof(CanAccessRecentTileFolders));
+                    SaveRecentTileFolders();
+                }
+                return;
+            }
+
+            await LoadTileFolderAsync(folderPath);
         }
 
         #endregion
@@ -1920,7 +2125,61 @@ namespace pdf_to_Tiles.ViewModels
             }
 
             string[] fileNames = openFileDialog.FileNames;
+            if (fileNames.Length > 0)
+            {
+                string? folder = Path.GetDirectoryName(fileNames[0]);
+                if (!string.IsNullOrWhiteSpace(folder))
+                {
+                    AddRecentTileFolder(folder);
+                }
+            }
 
+            await LoadTileFilesListAsync(fileNames);
+        }
+
+        [RelayCommand(CanExecute = nameof(CanOpenTileFolder))]
+        private async Task OpenTileFolderAsync()
+        {
+            var folderDialog = new OpenFolderDialog
+            {
+                Title = "Open Tile Folder",
+                InitialDirectory = !string.IsNullOrEmpty(LoadedFilePath) ? Path.GetDirectoryName(LoadedFilePath) : Environment.GetFolderPath(Environment.SpecialFolder.MyPictures)
+            };
+
+            if (folderDialog.ShowDialog() != true || string.IsNullOrWhiteSpace(folderDialog.FolderName))
+            {
+                return;
+            }
+
+            await LoadTileFolderAsync(folderDialog.FolderName);
+        }
+
+        public async Task LoadTileFolderAsync(string folderPath)
+        {
+            if (!Directory.Exists(folderPath))
+            {
+                StatusMessage = $"Folder not found: {folderPath}";
+                return;
+            }
+
+            AddRecentTileFolder(folderPath);
+
+            var exts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff" };
+            var files = Directory.EnumerateFiles(folderPath, "*.*", SearchOption.TopDirectoryOnly)
+                .Where(f => exts.Contains(Path.GetExtension(f)))
+                .ToArray();
+
+            if (files.Length == 0)
+            {
+                StatusMessage = $"No supported image files found in folder: {folderPath}";
+                return;
+            }
+
+            await LoadTileFilesListAsync(files);
+        }
+
+        private async Task LoadTileFilesListAsync(string[] fileNames)
+        {
             // Natural alphanumeric sort so numbered files (e.g., Tile_1, Tile_2, Tile_10) load in human order
             var sortedFiles = fileNames
                 .OrderBy(f => Regex.Replace(Path.GetFileName(f), @"\d+", m => m.Value.PadLeft(10, '0')), StringComparer.OrdinalIgnoreCase)
@@ -2149,6 +2408,7 @@ namespace pdf_to_Tiles.ViewModels
                 SlicerSourceFileName = Path.GetFileName(filePath);
                 if (!isTempFile && !string.IsNullOrWhiteSpace(filePath))
                 {
+                    AddRecentTilePageImage(filePath);
                     string imgBase = Path.GetFileNameWithoutExtension(filePath);
                     if (!string.IsNullOrWhiteSpace(imgBase))
                     {
@@ -2484,8 +2744,11 @@ namespace pdf_to_Tiles.ViewModels
             OnPropertyChanged(nameof(IsTileCreatorTabSelected));
             OnPropertyChanged(nameof(IsTileEditorTabSelected));
             OnPropertyChanged(nameof(CanAccessRecentPdfs));
+            OnPropertyChanged(nameof(CanAccessRecentTilePageImages));
+            OnPropertyChanged(nameof(CanAccessRecentTileFolders));
             OnPropertyChanged(nameof(CanSaveTilePageImage));
             OnPropertyChanged(nameof(CanOpenTileFiles));
+            OnPropertyChanged(nameof(CanOpenTileFolder));
             OnPropertyChanged(nameof(CanSaveCurrentTile));
             OnPropertyChanged(nameof(CanSaveAllTiles));
             OnPropertyChanged(nameof(CanClosePdf));
@@ -2507,6 +2770,7 @@ namespace pdf_to_Tiles.ViewModels
             OpenPdfCommand.NotifyCanExecuteChanged();
             OpenImageForSlicingCommand.NotifyCanExecuteChanged();
             OpenTileFilesCommand.NotifyCanExecuteChanged();
+            OpenTileFolderCommand.NotifyCanExecuteChanged();
             SaveTilePageImageCommand.NotifyCanExecuteChanged();
             SaveCurrentTileCommand.NotifyCanExecuteChanged();
             SaveAllTilesCommand.NotifyCanExecuteChanged();
@@ -7389,6 +7653,15 @@ namespace pdf_to_Tiles.ViewModels
         }
 
         #endregion
+    }
+
+    /// <summary>
+    /// Represents a recently opened file or folder.
+    /// </summary>
+    public class RecentItem
+    {
+        public string Path { get; set; } = string.Empty;
+        public string DisplayName => !string.IsNullOrEmpty(Path) ? System.IO.Path.GetFileName(Path) : string.Empty;
     }
 
     /// <summary>
