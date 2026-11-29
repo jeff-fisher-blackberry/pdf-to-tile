@@ -103,31 +103,15 @@ namespace pdf_to_Tiles.ViewModels
         [ObservableProperty]
         private int _selectedDpi = 600;
 
-        [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(IsFrontOrBackTagSelected))]
-        [NotifyPropertyChangedFor(nameof(CanSendPageToSlicer))]
-        [NotifyCanExecuteChangedFor(nameof(SendPageToSlicerCommand))]
-        private string _selectedSideTag = "Page";
-
-        [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(CanSendPageToSlicer))]
-        [NotifyCanExecuteChangedFor(nameof(SendPageToSlicerCommand))]
-        private bool _hasExplicitlyPickedPage = false;
-
         public IReadOnlyList<int> AvailableDpis { get; } = new List<int> { 300, 450, 600 };
-        public IReadOnlyList<string> AvailableSideTags { get; } = new List<string> { "Page", "Front", "Rear" };
 
         public static bool IsRearSide(string? side) =>
             string.Equals(side, "Rear", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(side, "Back", StringComparison.OrdinalIgnoreCase);
 
-        public bool IsFrontOrBackTagSelected =>
-            string.Equals(SelectedSideTag, "Front", StringComparison.OrdinalIgnoreCase) ||
-            IsRearSide(SelectedSideTag);
-
         public string ZoomPercentageText => $"{Math.Round(ZoomScale * 100)}%";
         public bool HasLoadedPdf => _pdfBytes != null && _pdfBytes.Length > 0 && TotalPages > 0;
-        public bool CanSendPageToSlicer => !IsLoading && HasLoadedPdf && HasExplicitlyPickedPage && IsFrontOrBackTagSelected;
+        public bool CanSendPageToSlicer => !IsLoading && HasLoadedPdf;
         public bool HasChitsLoaded => LoadedChits.Count > 0;
         public bool HasActiveDocument => HasLoadedPdf || HasSlicerImage || HasChitsLoaded;
         public bool CanUndoChit => SelectedChit?.CanUndo ?? false;
@@ -136,12 +120,12 @@ namespace pdf_to_Tiles.ViewModels
         public bool IsPdfViewerTabSelected => SelectedTabIndex == 0;
         public bool IsTileCreatorTabSelected => SelectedTabIndex == 1;
         public bool IsTileEditorTabSelected => SelectedTabIndex == 2;
-        public bool CanAccessRecentPdfs => IsPdfViewerTabSelected && HasRecentPdfs;
-        public bool CanAccessRecentTilePageImages => IsTileCreatorTabSelected && HasRecentTilePageImages;
-        public bool CanAccessRecentTileFolders => IsTileEditorTabSelected && HasRecentTileFolders;
+        public bool CanAccessRecentPdfs => HasRecentPdfs;
+        public bool CanAccessRecentTilePageImages => HasRecentTilePageImages;
+        public bool CanAccessRecentTileFolders => HasRecentTileFolders;
         public bool CanSaveTilePageImage => IsTileCreatorTabSelected && (HasSlicerImage || HasLoadedPdf);
-        public bool CanOpenTileFiles => IsTileEditorTabSelected;
-        public bool CanOpenTileFolder => IsTileEditorTabSelected;
+        public bool CanOpenTileFiles => true;
+        public bool CanOpenTileFolder => true;
         public bool CanSaveCurrentTile => IsTileEditorTabSelected && HasSelectedChit;
         public bool CanSaveAllTiles => IsTileEditorTabSelected && HasChitsLoaded;
         public bool CanClosePdf => IsPdfViewerTabSelected && HasLoadedPdf;
@@ -1340,29 +1324,12 @@ namespace pdf_to_Tiles.ViewModels
 
         #region PDF Viewer Handlers
 
-        private bool _suppressExplicitPagePick;
-
         partial void OnCurrentPageNumberChanged(int value)
         {
-            if (!_suppressExplicitPagePick && HasLoadedPdf)
-            {
-                HasExplicitlyPickedPage = true;
-            }
             if (HasLoadedPdf && value >= 1 && value <= TotalPages)
             {
                 _ = LoadPageAsync(value);
             }
-        }
-
-        partial void OnSelectedSideTagChanged(string value)
-        {
-            if (!_suppressExplicitPagePick && HasLoadedPdf)
-            {
-                HasExplicitlyPickedPage = true;
-            }
-            OnPropertyChanged(nameof(IsFrontOrBackTagSelected));
-            OnPropertyChanged(nameof(CanSendPageToSlicer));
-            SendPageToSlicerCommand.NotifyCanExecuteChanged();
         }
 
         [RelayCommand(CanExecute = nameof(CanExecuteActions))]
@@ -1428,20 +1395,10 @@ namespace pdf_to_Tiles.ViewModels
                     }
                 }
 
-                _suppressExplicitPagePick = true;
-                try
-                {
-                    AddRecentPdf(selectedPath);
-                    SelectedTabIndex = 0; // Ensure Tab 1 is active
-                    CurrentPageNumber = 1;
-                    SelectedSideTag = "Page";
-                    await LoadPageAsync(1);
-                    HasExplicitlyPickedPage = false;
-                }
-                finally
-                {
-                    _suppressExplicitPagePick = false;
-                }
+                AddRecentPdf(selectedPath);
+                SelectedTabIndex = 0; // Ensure Tab 1 is active
+                CurrentPageNumber = 1;
+                await LoadPageAsync(1);
             }
             catch (Exception ex)
             {
@@ -1520,7 +1477,6 @@ namespace pdf_to_Tiles.ViewModels
         [RelayCommand(CanExecute = nameof(CanGoPrevious))]
         private void FirstPage()
         {
-            HasExplicitlyPickedPage = true;
             if (CurrentPageNumber > 1)
             {
                 CurrentPageNumber = 1;
@@ -1530,7 +1486,6 @@ namespace pdf_to_Tiles.ViewModels
         [RelayCommand(CanExecute = nameof(CanGoPrevious))]
         private void PreviousPage()
         {
-            HasExplicitlyPickedPage = true;
             if (CurrentPageNumber > 1)
             {
                 CurrentPageNumber--;
@@ -1542,7 +1497,6 @@ namespace pdf_to_Tiles.ViewModels
         [RelayCommand(CanExecute = nameof(CanGoNext))]
         private void NextPage()
         {
-            HasExplicitlyPickedPage = true;
             if (CurrentPageNumber < TotalPages)
             {
                 CurrentPageNumber++;
@@ -1552,7 +1506,6 @@ namespace pdf_to_Tiles.ViewModels
         [RelayCommand(CanExecute = nameof(CanGoNext))]
         private void LastPage()
         {
-            HasExplicitlyPickedPage = true;
             if (CurrentPageNumber < TotalPages)
             {
                 CurrentPageNumber = TotalPages;
@@ -1659,8 +1612,6 @@ namespace pdf_to_Tiles.ViewModels
                 CurrentPageImage = null;
                 TotalPages = 0;
                 CurrentPageNumber = 0;
-                SelectedSideTag = "Page";
-                HasExplicitlyPickedPage = false;
                 PagePixelWidth = 0;
                 PagePixelHeight = 0;
                 IsFitToPage = true;
@@ -1763,8 +1714,6 @@ namespace pdf_to_Tiles.ViewModels
                 CurrentPageImage = null;
                 TotalPages = 0;
                 CurrentPageNumber = 0;
-                SelectedSideTag = "Page";
-                HasExplicitlyPickedPage = false;
                 PagePixelWidth = 0;
                 PagePixelHeight = 0;
                 IsFitToPage = true;
@@ -1985,7 +1934,7 @@ namespace pdf_to_Tiles.ViewModels
             }
 
             string baseName = Path.GetFileNameWithoutExtension(LoadedFilePath) ?? "Page";
-            string defaultFileName = $"{baseName}_p{CurrentPageNumber:D2}_{SelectedSideTag}_{SelectedDpi}dpi.png";
+            string defaultFileName = $"{baseName}_p{CurrentPageNumber:D2}_{SelectedDpi}dpi.png";
             string initialDir = !string.IsNullOrEmpty(LoadedFilePath) ? Path.GetDirectoryName(LoadedFilePath)! : Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
 
             var saveFileDialog = new SaveFileDialog
@@ -2049,7 +1998,7 @@ namespace pdf_to_Tiles.ViewModels
 
                 string side = !string.IsNullOrWhiteSpace(SelectedSide) && (SelectedSide.Equals("Front", StringComparison.OrdinalIgnoreCase) || IsRearSide(SelectedSide))
                     ? SelectedSide
-                    : SelectedSideTag;
+                    : "Front";
 
                 string defaultFileName;
                 if (IsRearSide(side))
@@ -2326,16 +2275,6 @@ namespace pdf_to_Tiles.ViewModels
                 await LoadImageFileForSlicingAsync(tempPngPath, isTempFile: true);
                 SelectedTabIndex = 1; // Switch tab to Deskew & Grid Slicer
 
-                // Automatically populate Front/Rear if Tag is Front or Rear/Back
-                if (IsRearSide(SelectedSideTag))
-                {
-                    SelectedSide = "Rear";
-                }
-                else if (SelectedSideTag.Equals("Front", StringComparison.OrdinalIgnoreCase))
-                {
-                    SelectedSide = "Front";
-                }
-
                 // Enforce Fit to Width on transfer from PDF Viewer
                 IsSlicerFitToWidth = true;
                 IsSlicerFitToPage = false;
@@ -2373,6 +2312,7 @@ namespace pdf_to_Tiles.ViewModels
                 return;
             }
 
+            SelectedTabIndex = 1; // Auto-select Tile Creator tab
             await LoadImageFileForSlicingAsync(openFileDialog.FileName, isTempFile: false);
         }
 
@@ -5841,7 +5781,7 @@ namespace pdf_to_Tiles.ViewModels
                 }
 
                 int newIndex = LoadedChits.Count > 0 ? LoadedChits.Max(c => c.Index) + 1 : 1;
-                string side = IsRearSide(SelectedSideTag) ? "Rear" : "Front";
+                string side = !string.IsNullOrWhiteSpace(SelectedSide) && IsRearSide(SelectedSide) ? "Rear" : "Front";
                 string prefix = !string.IsNullOrWhiteSpace(NamingPrefix) ? NamingPrefix : "Tile";
                 string pieceName = $"{prefix}_Custom_{newIndex:D2}_{side}.png";
 

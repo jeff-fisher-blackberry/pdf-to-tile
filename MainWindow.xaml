@@ -272,8 +272,7 @@
                     <!-- Tab 1: PDF Viewer Section -->
                     <MenuItem Header="_Open PDF File..."
                               InputGestureText="Ctrl+O"
-                              Command="{Binding OpenPdfCommand}"
-                              IsEnabled="{Binding IsPdfViewerTabSelected}" />
+                              Command="{Binding OpenPdfCommand}" />
                     <MenuItem Header="_Recent PDF Files..."
                               ItemsSource="{Binding RecentPdfs}"
                               IsEnabled="{Binding CanAccessRecentPdfs}">
@@ -295,8 +294,7 @@
                     <!-- Tab 2: Tile Creator Section -->
                     <MenuItem Header="_Open Tile Page Image File..."
                               InputGestureText="Ctrl+Shift+O"
-                              Command="{Binding OpenImageForSlicingCommand}"
-                              IsEnabled="{Binding IsTileCreatorTabSelected}" />
+                              Command="{Binding OpenImageForSlicingCommand}" />
                     <MenuItem Header="Open _Recent Tile Page Image..."
                               ItemsSource="{Binding RecentTilePageImages}"
                               IsEnabled="{Binding CanAccessRecentTilePageImages}">
@@ -321,8 +319,7 @@
 
                     <!-- Tab 3: Tile Editor Section -->
                     <MenuItem Header="_Open Tile Folder..."
-                              Command="{Binding OpenTileFolderCommand}"
-                              IsEnabled="{Binding CanOpenTileFolder}" />
+                              Command="{Binding OpenTileFolderCommand}" />
                     <MenuItem Header="Open _Recent Tile Folder..."
                               ItemsSource="{Binding RecentTileFolders}"
                               IsEnabled="{Binding CanAccessRecentTileFolders}">
@@ -717,31 +714,6 @@
                                       Width="70"
                                       VerticalAlignment="Center"
                                       ToolTip="Select capture DPI resolution" />
-
-                            <TextBlock Text="Tag:" Margin="6,0,2,0" VerticalAlignment="Center" />
-                            <ComboBox ItemsSource="{Binding AvailableSideTags}"
-                                      SelectedItem="{Binding SelectedSideTag}"
-                                      Width="75"
-                                      VerticalAlignment="Center"
-                                      ToolTip="Label sheet side (Page, Front, Rear)">
-                                <ComboBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding}">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding}" Value="Page">
-                                                            <Setter Property="Foreground" Value="#EF4444" />
-                                                            <Setter Property="FontWeight" Value="SemiBold" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
-                                    </DataTemplate>
-                                </ComboBox.ItemTemplate>
-                            </ComboBox>
 
                             <Rectangle Width="1" Height="22" Fill="{DynamicResource BorderBrush}" Margin="8,0" />
 
