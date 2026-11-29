@@ -844,7 +844,33 @@ namespace pdf_to_Tiles.ViewModels
         [ObservableProperty]
         private bool _isFineTuningDividers = false;
 
-        // Interactive Dual-Corner Picking
+        // Interactive Dual-Corner Picking & Session State
+        private readonly HashSet<(string Side, int BandIndex)> _bandsWithDefinedCorners = new();
+        private readonly Dictionary<(string Side, int BandIndex), System.Windows.Point> _upperLeftCornerPoints = new();
+        private readonly Dictionary<(string Side, int BandIndex), System.Windows.Point> _lowerRightCornerPoints = new();
+
+        public bool HasDefinedCorners
+        {
+            get
+            {
+                if (!HasSlicerImage) return false;
+                var key = IsBandedMode ? (SelectedSide, ActiveBandIndex) : (SelectedSide, -1);
+                return _bandsWithDefinedCorners.Contains(key);
+            }
+        }
+
+        public bool TryGetUpperLeftCorner(out System.Windows.Point point)
+        {
+            var key = IsBandedMode ? (SelectedSide, ActiveBandIndex) : (SelectedSide, -1);
+            return _upperLeftCornerPoints.TryGetValue(key, out point);
+        }
+
+        public bool TryGetLowerRightCorner(out System.Windows.Point point)
+        {
+            var key = IsBandedMode ? (SelectedSide, ActiveBandIndex) : (SelectedSide, -1);
+            return _lowerRightCornerPoints.TryGetValue(key, out point);
+        }
+
         [ObservableProperty]
         private bool _isSettingUpperLeftCorner = false;
 
@@ -1628,6 +1654,8 @@ namespace pdf_to_Tiles.ViewModels
                 _sliceCts?.Dispose();
                 _sliceCts = null;
 
+                ResetCornerTracking();
+
                 SlicerImage = null;
                 SlicerSourceFileName = null;
                 SlicerPixelWidth = 0;
@@ -1772,6 +1800,8 @@ namespace pdf_to_Tiles.ViewModels
                 _deskewedMat = null;
                 _preEdgeCleanMat?.Dispose();
                 _preEdgeCleanMat = null;
+
+                ResetCornerTracking();
 
                 SlicerImage = null;
                 ChitPreviewImage = null;
@@ -2323,6 +2353,8 @@ namespace pdf_to_Tiles.ViewModels
 
             try
             {
+                ResetCornerTracking();
+
                 await Task.Run(() =>
                 {
                     _masterMat?.Dispose();
@@ -2385,7 +2417,7 @@ namespace pdf_to_Tiles.ViewModels
                     }
                 }
 
-                StatusMessage = $"Loaded {SlicerSourceFileName} ({SlicerPixelWidth} × {SlicerPixelHeight} px). Ready for deskew & slicing.";
+                StatusMessage = $"Loaded {SlicerSourceFileName} ({SlicerPixelWidth} × {SlicerPixelHeight} px). Click 'Set upper-left' and 'Set lower-right' to define the tile grid.";
             }
             catch (Exception ex)
             {
@@ -2540,6 +2572,13 @@ namespace pdf_to_Tiles.ViewModels
                 ActiveBandHeightPx = targetHeightPx;
                 ActiveBandRowSplitPx = targetRowSplitPx;
 
+                var key = IsBandedMode ? (SelectedSide, ActiveBandIndex) : (SelectedSide, -1);
+                if (_bandsWithDefinedCorners.Contains(key))
+                {
+                    _upperLeftCornerPoints[key] = new System.Windows.Point(targetLeftPx, targetTopPx);
+                    _lowerRightCornerPoints[key] = new System.Windows.Point(targetLeftPx + targetWidthPx, targetTopPx + targetHeightPx);
+                }
+
                 ActiveBandLeftText = $"{ActiveBandLeftPx} px";
                 ActiveBandTopText = $"{ActiveBandTopPx} px";
                 ActiveBandWidthText = $"{ActiveBandWidthPx} px";
@@ -2654,6 +2693,12 @@ namespace pdf_to_Tiles.ViewModels
             LoadCurrentTileShift();
             NotifySlicerSelectionChanges();
             OnPropertyChanged(nameof(PreviewCellText));
+            OnPropertyChanged(nameof(HasDefinedCorners));
+            OnPropertyChanged(nameof(CanSliceGrid));
+            SliceGridCommand.NotifyCanExecuteChanged();
+            SliceActiveBandCommand.NotifyCanExecuteChanged();
+            SliceAllBandsCommand.NotifyCanExecuteChanged();
+            SendBandToChitEditorCommand.NotifyCanExecuteChanged();
             UpdateChitPreview();
         }
 
@@ -2758,7 +2803,16 @@ namespace pdf_to_Tiles.ViewModels
             }
         }
 
-        partial void OnActiveBandIndexChanged(int value) => SyncFromActiveBand();
+        partial void OnActiveBandIndexChanged(int value)
+        {
+            SyncFromActiveBand();
+            OnPropertyChanged(nameof(HasDefinedCorners));
+            OnPropertyChanged(nameof(CanSliceGrid));
+            SliceGridCommand.NotifyCanExecuteChanged();
+            SliceActiveBandCommand.NotifyCanExecuteChanged();
+            SliceAllBandsCommand.NotifyCanExecuteChanged();
+            SendBandToChitEditorCommand.NotifyCanExecuteChanged();
+        }
         partial void OnActiveBandLeftPercentChanged(double value) => SyncToActiveBand();
         partial void OnActiveBandTopPercentChanged(double value) => SyncToActiveBand();
         partial void OnActiveBandWidthPercentChanged(double value) => SyncToActiveBand();
@@ -3543,6 +3597,86 @@ namespace pdf_to_Tiles.ViewModels
 
         #endregion
 
+        public void ResetCornerTracking()
+        {
+            _bandsWithDefinedCorners.Clear();
+            _upperLeftCornerPoints.Clear();
+            _lowerRightCornerPoints.Clear();
+            IsSettingUpperLeftCorner = false;
+            IsSettingLowerRightCorner = false;
+            OnPropertyChanged(nameof(HasDefinedCorners));
+            OnPropertyChanged(nameof(CanSliceGrid));
+            SliceGridCommand.NotifyCanExecuteChanged();
+            SliceActiveBandCommand.NotifyCanExecuteChanged();
+            SliceAllBandsCommand.NotifyCanExecuteChanged();
+            SendBandToChitEditorCommand.NotifyCanExecuteChanged();
+        }
+
+        public void ApplyCornerClick(bool isUpperLeft, int clickPxX, int clickPxY)
+        {
+            var key = IsBandedMode ? (SelectedSide, ActiveBandIndex) : (SelectedSide, -1);
+
+            int clampedX = Math.Clamp(clickPxX, 0, SlicerPixelWidth > 0 ? SlicerPixelWidth : 1000);
+            int clampedY = Math.Clamp(clickPxY, 0, SlicerPixelHeight > 0 ? SlicerPixelHeight : 1000);
+
+            if (isUpperLeft)
+            {
+                _upperLeftCornerPoints[key] = new System.Windows.Point(clampedX, clampedY);
+                IsSettingUpperLeftCorner = false;
+            }
+            else
+            {
+                _lowerRightCornerPoints[key] = new System.Windows.Point(clampedX, clampedY);
+                IsSettingLowerRightCorner = false;
+            }
+
+            bool hasUl = _upperLeftCornerPoints.TryGetValue(key, out var ul);
+            bool hasLr = _lowerRightCornerPoints.TryGetValue(key, out var lr);
+
+            if (hasUl && hasLr)
+            {
+                int left = Math.Min((int)ul.X, (int)lr.X);
+                int right = Math.Max((int)ul.X, (int)lr.X);
+                int top = Math.Min((int)ul.Y, (int)lr.Y);
+                int bottom = Math.Max((int)ul.Y, (int)lr.Y);
+
+                int width = Math.Max(20, right - left);
+                int height = Math.Max(4, bottom - top);
+
+                _upperLeftCornerPoints[key] = new System.Windows.Point(left, top);
+                _lowerRightCornerPoints[key] = new System.Windows.Point(left + width, top + height);
+
+                ActiveBandLeftPx = left;
+                ActiveBandTopPx = top;
+                ActiveBandWidthPx = width;
+                ActiveBandHeightPx = height;
+
+                RecalculateRowSplitToFiftyPercent();
+
+                _bandsWithDefinedCorners.Add(key);
+
+                OnPropertyChanged(nameof(HasDefinedCorners));
+                OnPropertyChanged(nameof(CanSliceGrid));
+                SliceGridCommand.NotifyCanExecuteChanged();
+                SliceActiveBandCommand.NotifyCanExecuteChanged();
+                SliceAllBandsCommand.NotifyCanExecuteChanged();
+                SendBandToChitEditorCommand.NotifyCanExecuteChanged();
+
+                StatusMessage = $"Defined band bounds: ({left}, {top}) to ({left + width}, {top + height}) px ({width} × {height} px). Grid overlay active.";
+                UpdateChitPreview();
+            }
+            else if (isUpperLeft)
+            {
+                StatusMessage = $"Set upper-left corner to ({clampedX}, {clampedY}) px. Next, check 'Set lower-right' and click the lower-right corner to define the grid.";
+                OnPropertyChanged(nameof(HasDefinedCorners));
+            }
+            else
+            {
+                StatusMessage = $"Set lower-right corner to ({clampedX}, {clampedY}) px. Next, check 'Set upper-left' and click the upper-left corner to define the grid.";
+                OnPropertyChanged(nameof(HasDefinedCorners));
+            }
+        }
+
         public void RecalculateRowSplitToFiftyPercent()
         {
             int safeRows = Math.Max(1, EffectiveBandRows);
@@ -3736,6 +3870,8 @@ namespace pdf_to_Tiles.ViewModels
                 SlicerPixelWidth = _masterMat.Width;
                 SlicerPixelHeight = _masterMat.Height;
 
+                ResetCornerTracking();
+
                 // Re-fit / clamp band bounds within new rotated dimensions
                 ClampBandsToDimensions(SlicerPixelWidth, SlicerPixelHeight);
 
@@ -3827,7 +3963,7 @@ namespace pdf_to_Tiles.ViewModels
 
         private void UpdateChitPreview()
         {
-            if (_deskewedMat == null || _deskewedMat.IsDisposed || SelectedProfile == null)
+            if (_deskewedMat == null || _deskewedMat.IsDisposed || SelectedProfile == null || !HasDefinedCorners)
             {
                 ChitPreviewImage = null;
                 UpdatePreviewGeometry(0, 0, 0);
@@ -4155,7 +4291,7 @@ namespace pdf_to_Tiles.ViewModels
             }
         }
 
-        private bool CanSliceGrid() => HasSlicerImage && !IsSlicing && SelectedProfile != null;
+        private bool CanSliceGrid() => HasSlicerImage && !IsSlicing && SelectedProfile != null && HasDefinedCorners;
 
         [RelayCommand]
         private void CancelSlice()

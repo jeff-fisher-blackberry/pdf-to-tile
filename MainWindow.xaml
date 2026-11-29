@@ -519,7 +519,6 @@
                         <TextBlock Text="📐" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Button>
                     <Button Command="{Binding SendBandToChitEditorCommand}"
-                            IsEnabled="{Binding HasSlicerImage}"
                             ToolTip="Send Active 2×10 Band to Tile Editor"
                             Width="30" Height="28"
                             Margin="2,1"
@@ -896,7 +895,6 @@
                         <Button Grid.Column="1"
                                 Content="Next"
                                 Command="{Binding SendBandToChitEditorCommand}"
-                                IsEnabled="{Binding HasSlicerImage}"
                                 Style="{StaticResource AccentButtonStyle}"
                                 Padding="16,6"
                                 Margin="8,0,4,0"

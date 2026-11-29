@@ -77,11 +77,8 @@ namespace pdf_to_Tiles
                 case nameof(MainViewModel.SlicerImage):
                 case nameof(MainViewModel.SelectedSide):
                 case nameof(MainViewModel.ActiveBandIndex):
-                    ResetCornerBoundsPass();
-                    UpdateGridOverlay();
-                    break;
                 case nameof(MainViewModel.BandBoundingBoxHeader):
-                    ResetCornerBoundsPass();
+                case nameof(MainViewModel.HasDefinedCorners):
                     UpdateGridOverlay();
                     break;
                 case nameof(MainViewModel.ActiveBandLeftPercent):
@@ -256,6 +253,23 @@ namespace pdf_to_Tiles
             // 2. Draw slicing grid overlay if enabled
             if (vm.ShowGridOverlay)
             {
+                if (!vm.HasDefinedCorners)
+                {
+                    // Draw visual corner markers if user has set one or both corners but grid is not yet active
+                    if (vm.SlicerPixelWidth > 0 && vm.SlicerPixelHeight > 0)
+                    {
+                        if (vm.TryGetUpperLeftCorner(out var ul))
+                        {
+                            DrawCornerMarker(ul.X, ul.Y, imgW, imgH, vm.SlicerPixelWidth, vm.SlicerPixelHeight, isUpperLeft: true, vm.SlicerOverlayColor);
+                        }
+                        if (vm.TryGetLowerRightCorner(out var lr))
+                        {
+                            DrawCornerMarker(lr.X, lr.Y, imgW, imgH, vm.SlicerPixelWidth, vm.SlicerPixelHeight, isUpperLeft: false, vm.SlicerOverlayColor);
+                        }
+                    }
+                    return;
+                }
+
                 if (vm.IsBandedMode)
                 {
                     var bands = MainViewModel.IsRearSide(vm.SelectedSide)
@@ -515,6 +529,76 @@ namespace pdf_to_Tiles
             }
         }
 
+        private void DrawCornerMarker(double pxX, double pxY, double imgW, double imgH, int pixelW, int pixelH, bool isUpperLeft, Color color)
+        {
+            if (pixelW <= 0 || pixelH <= 0) return;
+
+            double dispX = (pxX / pixelW) * imgW;
+            double dispY = (pxY / pixelH) * imgH;
+
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            var fillBrush = new SolidColorBrush(Color.FromArgb(100, color.R, color.G, color.B));
+            fillBrush.Freeze();
+
+            var dot = new Ellipse
+            {
+                Width = 10,
+                Height = 10,
+                Fill = fillBrush,
+                Stroke = brush,
+                StrokeThickness = 2
+            };
+            Canvas.SetLeft(dot, dispX - 5);
+            Canvas.SetTop(dot, dispY - 5);
+            SlicerGridCanvas.Children.Add(dot);
+
+            var hLine = new Line
+            {
+                X1 = Math.Max(0, dispX - 15),
+                Y1 = dispY,
+                X2 = Math.Min(imgW, dispX + 15),
+                Y2 = dispY,
+                Stroke = brush,
+                StrokeThickness = 2
+            };
+            var vLine = new Line
+            {
+                X1 = dispX,
+                Y1 = Math.Max(0, dispY - 15),
+                X2 = dispX,
+                Y2 = Math.Min(imgH, dispY + 15),
+                Stroke = brush,
+                StrokeThickness = 2
+            };
+            SlicerGridCanvas.Children.Add(hLine);
+            SlicerGridCanvas.Children.Add(vLine);
+
+            double dirX = isUpperLeft ? 25 : -25;
+            double dirY = isUpperLeft ? 25 : -25;
+
+            var bracketH = new Line
+            {
+                X1 = dispX,
+                Y1 = dispY,
+                X2 = dispX + dirX,
+                Y2 = dispY,
+                Stroke = brush,
+                StrokeThickness = 3
+            };
+            var bracketV = new Line
+            {
+                X1 = dispX,
+                Y1 = dispY,
+                X2 = dispX,
+                Y2 = dispY + dirY,
+                Stroke = brush,
+                StrokeThickness = 3
+            };
+            SlicerGridCanvas.Children.Add(bracketH);
+            SlicerGridCanvas.Children.Add(bracketV);
+        }
+
         private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
         {
             if (DataContext is not MainViewModel vm)
@@ -568,7 +652,6 @@ namespace pdf_to_Tiles
                 {
                     vm.IsSettingUpperLeftCorner = false;
                     vm.IsSettingLowerRightCorner = false;
-                    ResetCornerBoundsPass();
                     e.Handled = true;
                     return;
                 }
@@ -863,7 +946,6 @@ namespace pdf_to_Tiles
             {
                 vm.IsSettingUpperLeftCorner = false;
                 vm.IsSettingLowerRightCorner = false;
-                ResetCornerBoundsPass();
             }
         }
 
@@ -927,100 +1009,15 @@ namespace pdf_to_Tiles
             }
 
             if (vm.IsSettingUpperLeftCorner)
-                {
-                    int currentRight = vm.ActiveBandLeftPx + vm.ActiveBandWidthPx;
-                    int currentBottom = vm.ActiveBandTopPx + vm.ActiveBandHeightPx;
-
-                    int newLeft = Math.Clamp(clickPxX, 0, Math.Max(0, vm.SlicerPixelWidth - 20));
-                    int newTop = Math.Clamp(clickPxY, 0, Math.Max(0, vm.SlicerPixelHeight - 4));
-
-                    vm.ActiveBandLeftPx = newLeft;
-                    vm.ActiveBandTopPx = newTop;
-
-                    if (currentRight > newLeft + 20)
-                    {
-                        vm.ActiveBandWidthPx = currentRight - newLeft;
-                    }
-                    else
-                    {
-                        vm.ActiveBandWidthPx = Math.Max(20, Math.Min(vm.ActiveBandWidthPx, vm.SlicerPixelWidth - newLeft));
-                    }
-
-                    if (currentBottom > newTop + 4)
-                    {
-                        vm.ActiveBandHeightPx = currentBottom - newTop;
-                    }
-                    else
-                    {
-                        vm.ActiveBandHeightPx = Math.Max(4, Math.Min(vm.ActiveBandHeightPx, vm.SlicerPixelHeight - newTop));
-                    }
-
-                    vm.StatusMessage = $"Set upper-left corner to ({vm.ActiveBandLeftPx}, {vm.ActiveBandTopPx}) px. Size: {vm.ActiveBandDimensionsText}.";
-                    vm.IsSettingUpperLeftCorner = false;
-                    _hasSetUpperLeftInPass = true;
-                    if (_hasSetUpperLeftInPass && _hasSetLowerRightInPass)
-                    {
-                        vm.RecalculateRowSplitToFiftyPercent();
-                        ResetCornerBoundsPass();
-                    }
-                    e.Handled = true;
-                }
-                else if (vm.IsSettingLowerRightCorner)
-                {
-                    int clickRight = Math.Clamp(clickPxX, 0, vm.SlicerPixelWidth);
-                    int clickBottom = Math.Clamp(clickPxY, 0, vm.SlicerPixelHeight);
-
-                    // X axis: if click is to the right of LeftPx, extend width; if to the left, swap!
-                    if (clickRight >= vm.ActiveBandLeftPx + 20)
-                    {
-                        vm.ActiveBandWidthPx = clickRight - vm.ActiveBandLeftPx;
-                    }
-                    else if (clickRight < vm.ActiveBandLeftPx)
-                    {
-                        int oldLeft = vm.ActiveBandLeftPx;
-                        vm.ActiveBandLeftPx = clickRight;
-                        vm.ActiveBandWidthPx = Math.Max(20, oldLeft - clickRight);
-                    }
-                    else
-                    {
-                        vm.ActiveBandWidthPx = 20;
-                    }
-
-                    // Y axis: if click is below TopPx, extend height; if above, swap!
-                    if (clickBottom >= vm.ActiveBandTopPx + 4)
-                    {
-                        vm.ActiveBandHeightPx = clickBottom - vm.ActiveBandTopPx;
-                    }
-                    else if (clickBottom < vm.ActiveBandTopPx)
-                    {
-                        int oldTop = vm.ActiveBandTopPx;
-                        vm.ActiveBandTopPx = clickBottom;
-                        vm.ActiveBandHeightPx = Math.Max(4, oldTop - clickBottom);
-                    }
-                    else
-                    {
-                        vm.ActiveBandHeightPx = 4;
-                    }
-
-                    vm.StatusMessage = $"Set lower-right corner to ({vm.ActiveBandRightPx}, {vm.ActiveBandBottomPx}) px. Size: {vm.ActiveBandDimensionsText}.";
-                    vm.IsSettingLowerRightCorner = false;
-                    _hasSetLowerRightInPass = true;
-                    if (_hasSetUpperLeftInPass && _hasSetLowerRightInPass)
-                    {
-                        vm.RecalculateRowSplitToFiftyPercent();
-                        ResetCornerBoundsPass();
-                    }
-                    e.Handled = true;
-                }
-        }
-
-        private bool _hasSetUpperLeftInPass = false;
-        private bool _hasSetLowerRightInPass = false;
-
-        private void ResetCornerBoundsPass()
-        {
-            _hasSetUpperLeftInPass = false;
-            _hasSetLowerRightInPass = false;
+            {
+                vm.ApplyCornerClick(isUpperLeft: true, clickPxX, clickPxY);
+                e.Handled = true;
+            }
+            else if (vm.IsSettingLowerRightCorner)
+            {
+                vm.ApplyCornerClick(isUpperLeft: false, clickPxX, clickPxY);
+                e.Handled = true;
+            }
         }
 
         private void SlicerScrollViewer_MouseMove(object sender, MouseEventArgs e)
